@@ -1,0 +1,165 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Recipe Explorer — Improved</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; margin:0; padding:0; background:#f7f7f7; color:#222;}
+    header { background:#2b2b2b; color:white; padding:12px 20px;}
+    .container { padding:20px; display:flex; gap:20px; }
+    .left { flex:1; min-width:0; }
+    table { width:100%; border-collapse: collapse; background:white; border-radius:6px; overflow:hidden; box-shadow:0 2px 6px rgba(0,0,0,0.04);}
+    th, td { padding:12px; border-bottom:1px solid #f1f1f1; text-align:left; max-width:200px; }
+    td.title { max-width:280px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    tr:hover { background:#fafafa; cursor:pointer; }
+    .rating { font-weight:600; }
+    .star{display:inline-block;font-size:14px;margin-left:6px;color:#f5a623}
+    .drawer { position:fixed; right:0; top:0; height:100%; width:420px; background:#fff; box-shadow:-6px 0 18px rgba(0,0,0,0.12); transform:translateX(100%); transition:transform .28s ease; padding:20px; overflow:auto; z-index:40;}
+    .drawer.open { transform:translateX(0); }
+    .drawer h2 { margin-top:0; }
+    .filters { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+    .filters input, .filters select, .filters button { padding:8px; border-radius:6px; border:1px solid #ddd; }
+    .pagination { margin-top:12px; display:flex; gap:8px; align-items:center;}
+    .small-table { width:100%; border-collapse:collapse; margin-top:8px; }
+    .small-table td{ padding:6px; border:1px solid #eee;}
+    @media(max-width:900px){
+      .container{flex-direction:column;padding:12px}
+      .drawer{width:100%}
+    }
+  </style>
+</head>
+<body>
+  <header><h1>Recipe Explorer — Improved</h1></header>
+  <div class="container">
+    <div class="left">
+      <div class="filters">
+        <input id="searchTitle" placeholder="Title contains..." />
+        <input id="searchCuisine" placeholder="Cuisine..." />
+        <input id="searchCalories" placeholder="calories filter (e.g. <=400)" />
+        <input id="searchRating" placeholder="rating filter (e.g. >=4.5)" />
+        <select id="limitSelect">
+          <option value="15">15</option><option value="20">20</option><option value="30">30</option><option value="50">50</option>
+        </select>
+        <button id="applyBtn">Apply</button>
+      </div>
+      <table id="recipesTable">
+        <thead><tr><th>Title</th><th>Cuisine</th><th>Rating</th><th>Total Time</th><th>Serves</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="pagination">
+        <button id="prevBtn">Prev</button>
+        <span id="pageInfo"></span>
+        <button id="nextBtn">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="drawer" id="drawer" aria-hidden="true">
+    <button id="closeDrawer">Close</button>
+    <h2 id="drawerTitle"></h2>
+    <div id="drawerBody"></div>
+  </div>
+
+<script>
+let page = 1;
+let limit = 15;
+async function fetchRecipes(p=1) {
+  page = p;
+  const limitSel = document.getElementById('limitSelect').value;
+  limit = parseInt(limitSel);
+  const title = document.getElementById('searchTitle').value;
+  const cuisine = document.getElementById('searchCuisine').value;
+  const calories = document.getElementById('searchCalories').value;
+  const rating = document.getElementById('searchRating').value;
+  const useSearch = title || cuisine || calories || rating;
+  let url;
+  if (useSearch) {
+    const params = new URLSearchParams();
+    if (title) params.append('title', title);
+    if (cuisine) params.append('cuisine', cuisine);
+    if (calories) params.append('calories', calories);
+    if (rating) params.append('rating', rating);
+    url = '/api/recipes/search?' + params.toString();
+  } else {
+    url = `/api/recipes?page=${page}&limit=${limit}`;
+  }
+  const res = await fetch(url);
+  const data = await res.json();
+  const rows = useSearch ? data.data : data.data;
+  const tbody = document.querySelector('#recipesTable tbody');
+  tbody.innerHTML = '';
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    const ratingVal = (r.rating === null || r.rating===undefined) ? '' : r.rating;
+    tr.innerHTML = `<td class="title" title="${r.title}">${r.title}</td>
+                    <td>${r.cuisine || ''}</td>
+                    <td class="rating"><span class="ratingValue">${ratingVal}</span><span class="star" data-rating="${ratingVal}"></span></td>
+                    <td>${r.total_time || ''}</td>
+                    <td>${r.serves || ''}</td>`;
+    tr.addEventListener('click', ()=> openDrawer(r));
+    tbody.appendChild(tr);
+  });
+  renderStars();
+  if (!useSearch) {
+    document.getElementById('pageInfo').innerText = `Page ${data.page} — Total ${data.total}`;
+  } else {
+    document.getElementById('pageInfo').innerText = `Search results: ${rows.length}`;
+  }
+}
+
+function renderStars(){
+  document.querySelectorAll('td .star').forEach(el=>{
+    const r = parseFloat(el.getAttribute('data-rating'))||0;
+    const full = Math.round(r);
+    let html='';
+    for(let i=1;i<=5;i++){ html += (i<=full)?'★':'☆'; }
+    el.innerText = html + (r?(' '+r):'');
+  });
+}
+
+function openDrawer(r){
+  const d = document.getElementById('drawer');
+  document.getElementById('drawerTitle').innerText = r.title + " — " + (r.cuisine || '');
+  const body = document.getElementById('drawerBody');
+  body.innerHTML = '';
+  const desc = document.createElement('div');
+  desc.innerHTML = `<strong>Description:</strong><div>${r.description || ''}</div>`;
+  const times = document.createElement('div');
+  times.innerHTML = `<strong>Total Time:</strong> ${r.total_time || ''} <button id="expandTimes">Expand</button><div id="moreTimes" style="display:none; margin-top:8px"><div>Prep: ${r.prep_time||''}</div><div>Cook: ${r.cook_time||''}</div></div>`;
+  body.appendChild(desc);
+  body.appendChild(times);
+  document.getElementById('expandTimes').addEventListener('click', ()=> {
+    const el = document.getElementById('moreTimes');
+    el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  });
+  const nut = r.nutrients || {};
+  const nutTable = document.createElement('table');
+  nutTable.className = 'small-table';
+  nutTable.innerHTML = `<tr><td>Calories</td><td>${nut.calories||r.calories||''}</td></tr>
+  <tr><td>Carbs</td><td>${nut.carbohydrateContent||''}</td></tr>
+  <tr><td>Cholesterol</td><td>${nut.cholesterolContent||''}</td></tr>
+  <tr><td>Fiber</td><td>${nut.fiberContent||''}</td></tr>
+  <tr><td>Protein</td><td>${nut.proteinContent||''}</td></tr>
+  <tr><td>Saturated Fat</td><td>${nut.saturatedFatContent||''}</td></tr>
+  <tr><td>Sodium</td><td>${nut.sodiumContent||''}</td></tr>
+  <tr><td>Sugar</td><td>${nut.sugarContent||''}</td></tr>
+  <tr><td>Fat</td><td>${nut.fatContent||''}</td></tr>`;
+  body.appendChild(document.createElement('hr'));
+  body.appendChild(nutTable);
+  d.classList.add('open');
+  d.setAttribute('aria-hidden','false');
+}
+
+document.getElementById('closeDrawer').addEventListener('click', ()=> {
+  document.getElementById('drawer').classList.remove('open');
+  document.getElementById('drawer').setAttribute('aria-hidden','true');
+});
+
+document.getElementById('applyBtn').addEventListener('click', ()=> fetchRecipes(1));
+document.getElementById('prevBtn').addEventListener('click', ()=> { if (page>1) fetchRecipes(page-1); });
+document.getElementById('nextBtn').addEventListener('click', ()=> fetchRecipes(page+1));
+window.onload = ()=> fetchRecipes(1);
+</script>
+</body>
+</html>
